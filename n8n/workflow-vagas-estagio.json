@@ -1,0 +1,360 @@
+{
+  "name": "Vagas de Estágio Dev",
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": true
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "17 8,18 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111101",
+      "name": "Agendamento (2x ao dia)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, -120],
+      "notes": "08:17 e 18:17, dias úteis. Minutos quebrados de propósito: evita o pico de cron do :00."
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "buscar-vagas",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "11111111-1111-4111-8111-111111111102",
+      "name": "Hermess (WhatsApp)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, 80],
+      "webhookId": "11111111-1111-4111-8111-111111111102",
+      "notes": "A Hermess chama este webhook. Body opcional: {\"keywords\":[...], \"remote_only\":true, \"since_days\":3}"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "bridge_url",
+              "value": "http://reach-bridge:8765",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "notion_db_id",
+              "value": "COLE_AQUI_O_ID_DA_SUA_DATABASE",
+              "type": "string"
+            },
+            {
+              "id": "cfg-3",
+              "name": "corte_minimo",
+              "value": 70,
+              "type": "number"
+            },
+            {
+              "id": "cfg-4",
+              "name": "since_days",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "cfg-5",
+              "name": "perfil_system",
+              "value": "Você avalia se uma vaga combina com uma estudante brasileira que busca ESTÁGIO em desenvolvimento de software.\n\nPERFIL DA CANDIDATA (edite esta parte com os seus dados reais):\n- Estudante de graduação em tecnologia, buscando estágio.\n- Stack de estudo: JavaScript/TypeScript, Python, HTML/CSS, React, Node.js, Git, SQL.\n- Procura: estágio remoto ou em São Paulo. Aceita presencial se a vaga for muito boa.\n- Não tem interesse em: vagas CLT sênior/pleno, vagas de trainee que exigem formação concluída, vagas fora do Brasil, vagas que não são de desenvolvimento (suporte, help desk, dados puro, comercial).\n\nCOMO PONTUAR (0 a 100):\n- 90-100: estágio em dev, stack compatível, localidade compatível.\n- 70-89: estágio em dev, stack parcialmente compatível ou localidade menos ideal.\n- 40-69: é estágio mas em área adjacente (dados, infra, QA), ou exige stack que ela não tem.\n- 0-39: não é estágio, não é desenvolvimento, exige formação concluída, ou é fora do Brasil.\n\nSeja rigorosa. Uma vaga que não é estágio nunca passa de 39, mesmo que a stack combine.\nResponda apenas no formato JSON pedido, em português.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "11111111-1111-4111-8111-111111111103",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-380, -20],
+      "notes": "Único nó que você precisa editar: ID da database do Notion, o corte e o seu perfil."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Junta a configuração fixa com o que a Hermess mandar no webhook.\n// Rodada agendada não tem webhook, então a leitura vai em try/catch.\nconst cfg = $('Configuração').first().json;\n\nlet body = {};\ntry {\n  body = $('Hermess (WhatsApp)').first().json.body ?? {};\n} catch (e) {\n  // Disparo pelo agendamento: sem overrides, usa o padrão.\n}\n\nconst payload = {\n  keywords: body.keywords ?? [\n    'estágio desenvolvimento de software',\n    'estágio desenvolvedor',\n    'estagiário programação',\n  ],\n  sources: body.sources ?? ['linkedin', 'gupy', 'indeed'],\n  location: body.location ?? 'Brazil',\n  since_days: body.since_days ?? cfg.since_days,\n  remote_only: body.remote_only ?? false,\n  limit_per_source: body.limit_per_source ?? 25,\n  fetch_details: true,\n};\n\nreturn [{ json: { payload } }];"
+      },
+      "id": "11111111-1111-4111-8111-111111111104",
+      "name": "Montar busca",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-160, -20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').first().json.bridge_url }}/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 240000
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111105",
+      "name": "Buscar vagas (bridge)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [60, -20],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REACH_BRIDGE_CRED",
+          "name": "reach-bridge X-API-Key"
+        }
+      },
+      "notes": "Credencial Header Auth: Name = X-API-Key, Value = o BRIDGE_API_KEY do .env"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "jobs",
+        "options": {}
+      },
+      "id": "11111111-1111-4111-8111-111111111106",
+      "name": "Separar vagas",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [280, -20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.notion.com/v1/databases/{{ $('Configuração').first().json.notion_db_id }}/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ page_size: 1, filter: { property: 'Link', url: { equals: $json.url } } }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 3,
+              "batchInterval": 1100
+            }
+          }
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111107",
+      "name": "Notion: já existe?",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, -20],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NOTION_CRED",
+          "name": "Notion Authorization Bearer"
+        }
+      },
+      "notes": "Lotes de 3/s: o limite do Notion é ~3 req/s. onError=continue para não quebrar o pareamento por índice."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pareia 1:1 com as vagas que entraram na consulta e descarta o que o Notion\n// já tem. O HTTP Request preserva a ordem, e o nó está com onError=continue,\n// então índice N da resposta corresponde ao índice N da vaga.\nconst vagas = $('Separar vagas').all();\nconst respostas = $input.all();\n\nconst novas = [];\nrespostas.forEach((resp, i) => {\n  const vaga = vagas[i]?.json;\n  if (!vaga) return;\n\n  const achou = Array.isArray(resp.json?.results) && resp.json.results.length > 0;\n  if (achou) return;\n\n  // Texto que vai pro Claude. Descrição truncada: 4000 caracteres já bastam\n  // para julgar compatibilidade e mantém o custo por vaga baixo.\n  const vaga_texto = [\n    `Título: ${vaga.title}`,\n    `Empresa: ${vaga.company}`,\n    `Localidade: ${vaga.location || 'não informada'}`,\n    `Modalidade detectada: ${vaga.remote ? 'remoto' : 'presencial/híbrido'}`,\n    `Fonte: ${vaga.source}`,\n    `Publicada em: ${vaga.posted_at || 'não informada'}`,\n    '',\n    'Descrição:',\n    (vaga.description || '(a fonte não forneceu descrição)').slice(0, 4000),\n  ].join('\\n');\n\n  novas.push({ json: { ...vaga, vaga_texto } });\n});\n\nreturn novas;"
+      },
+      "id": "11111111-1111-4111-8111-111111111108",
+      "name": "Manter só as novas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, -20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'claude-opus-5',\n  max_tokens: 2000,\n  system: $('Configuração').first().json.perfil_system,\n  messages: [{ role: 'user', content: $json.vaga_texto }],\n  output_config: {\n    effort: 'low',\n    format: {\n      type: 'json_schema',\n      schema: {\n        type: 'object',\n        properties: {\n          compatibilidade: { type: 'integer', minimum: 0, maximum: 100 },\n          motivo: { type: 'string' },\n          remoto: { type: 'boolean' },\n          e_estagio: { type: 'boolean' }\n        },\n        required: ['compatibilidade', 'motivo', 'remoto', 'e_estagio'],\n        additionalProperties: false\n      }\n    }\n  }\n}) }}",
+        "options": {
+          "timeout": 120000,
+          "batching": {
+            "batch": {
+              "batchSize": 4,
+              "batchInterval": 1000
+            }
+          }
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111109",
+      "name": "Claude: compatibilidade",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, -20],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ANTHROPIC_CRED",
+          "name": "Anthropic x-api-key"
+        }
+      },
+      "notes": "output_config.format força JSON válido — prefill de assistant retorna 400 no Opus 5. effort=low porque é uma classificação curta."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lê a nota do Claude e junta com a vaga original (pareamento por índice).\n// O Opus 5 pensa por padrão, então content[0] pode ser um bloco de thinking —\n// procuramos o bloco de texto em vez de assumir a posição 0.\nconst vagas = $('Manter só as novas').all();\nconst FONTES = { linkedin: 'LinkedIn', gupy: 'Gupy', indeed: 'Indeed' };\n\nreturn $input.all().map((resp, i) => {\n  const vaga = vagas[i].json;\n\n  let nota = { compatibilidade: 0, motivo: '', remoto: vaga.remote, e_estagio: false };\n  let erro = null;\n\n  try {\n    const bloco = (resp.json.content || []).find((b) => b.type === 'text' && b.text);\n    if (!bloco) throw new Error(resp.json?.error?.message || 'resposta sem bloco de texto');\n    nota = { ...nota, ...JSON.parse(bloco.text) };\n  } catch (e) {\n    // Falha de scoring não derruba a execução: a vaga fica com 0 e é\n    // barrada pelo corte, mas o motivo aparece no log.\n    erro = e.message;\n  }\n\n  return {\n    json: {\n      titulo: vaga.title,\n      empresa: vaga.company,\n      link: vaga.url,\n      fonte: FONTES[vaga.source] ?? vaga.source,\n      compatibilidade: Number(nota.compatibilidade) || 0,\n      motivo: nota.motivo || '',\n      // O Claude leu a descrição inteira; a heurística só viu o cabeçalho.\n      remoto: Boolean(nota.remoto),\n      data_encontrada: vaga.found_at,\n      erro_scoring: erro,\n    },\n  };\n});"
+      },
+      "id": "11111111-1111-4111-8111-111111111110",
+      "name": "Ler score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1160, -20]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "corte-1",
+              "leftValue": "={{ $json.compatibilidade }}",
+              "rightValue": "={{ $('Configuração').first().json.corte_minimo }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Corte de compatibilidade",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [1380, -20],
+      "notes": "Estritamente MAIOR que 70, como pedido. Para incluir o 70 exato, troque o operador para 'gte'."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  parent: { database_id: $('Configuração').first().json.notion_db_id },\n  properties: {\n    'Título da vaga': { title: [{ text: { content: $json.titulo.slice(0, 1900) } }] },\n    'Empresa': { rich_text: [{ text: { content: $json.empresa.slice(0, 1900) } }] },\n    'Link da vaga': { url: $json.link },\n    'Fonte': { select: { name: $json.fonte } },\n    'Compatibilidade': { number: $json.compatibilidade },\n    'Status': { select: { name: 'Encontrada' } },\n    'Remoto': { checkbox: $json.remoto },\n    'Data encontrada': { date: { start: $json.data_encontrada } },\n    'Por que combina': { rich_text: [{ text: { content: ($json.motivo || '').slice(0, 1900) } }] }\n  }\n}) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 3,
+              "batchInterval": 1100
+            }
+          }
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111112",
+      "name": "Notion: criar vaga",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1600, -20],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NOTION_CRED",
+          "name": "Notion Authorization Bearer"
+        }
+      },
+      "notes": "Os nomes das propriedades têm que bater EXATAMENTE com os da sua database. Ver notion/SCHEMA.md."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Última etapa: o webhook responde com a saída deste nó (responseMode=lastNode),\n// então é isto que a Hermess recebe para mandar no WhatsApp.\nconst aprovadas = $('Corte de compatibilidade').all().map((i) => i.json);\nconst corte = $('Configuração').first().json.corte_minimo;\n\nlet total = 0;\nlet stats = {};\ntry {\n  const busca = $('Buscar vagas (bridge)').first().json;\n  total = busca.stats?.total ?? 0;\n  stats = busca.stats ?? {};\n} catch (e) {}\n\nconst gravadas = $input.all().filter((i) => !i.json?.object || i.json.object === 'page').length;\n\nconst linhas = aprovadas\n  .sort((a, b) => b.compatibilidade - a.compatibilidade)\n  .map((v) => `• ${v.compatibilidade}% — ${v.titulo} (${v.empresa}${v.remoto ? ', remoto' : ''})\\n  ${v.link}`);\n\n// Fontes que não entregaram viram aviso em vez de sumirem em silêncio.\nconst avisos = Object.entries(stats.notes ?? {})\n  .filter(([, notas]) => !notas.includes('ok'))\n  .map(([fonte, notas]) => `⚠️ ${fonte}: ${notas.join('; ')}`);\n\nconst texto = [\n  `🔎 Busca de estágio concluída.`,\n  `${total} vagas encontradas, ${aprovadas.length} acima de ${corte}% de compatibilidade.`,\n  '',\n  linhas.length ? linhas.join('\\n') : 'Nenhuma vaga passou do corte desta vez.',\n  avisos.length ? '\\n' + avisos.join('\\n') : '',\n]\n  .join('\\n')\n  .trim();\n\nreturn [{ json: { texto, total_encontradas: total, aprovadas: aprovadas.length, gravadas_no_notion: gravadas, vagas: aprovadas } }];"
+      },
+      "id": "11111111-1111-4111-8111-111111111113",
+      "name": "Resumo pra Hermess",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1820, -20],
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Agendamento (2x ao dia)": {
+      "main": [[{ "node": "Configuração", "type": "main", "index": 0 }]]
+    },
+    "Hermess (WhatsApp)": {
+      "main": [[{ "node": "Configuração", "type": "main", "index": 0 }]]
+    },
+    "Configuração": {
+      "main": [[{ "node": "Montar busca", "type": "main", "index": 0 }]]
+    },
+    "Montar busca": {
+      "main": [[{ "node": "Buscar vagas (bridge)", "type": "main", "index": 0 }]]
+    },
+    "Buscar vagas (bridge)": {
+      "main": [[{ "node": "Separar vagas", "type": "main", "index": 0 }]]
+    },
+    "Separar vagas": {
+      "main": [[{ "node": "Notion: já existe?", "type": "main", "index": 0 }]]
+    },
+    "Notion: já existe?": {
+      "main": [[{ "node": "Manter só as novas", "type": "main", "index": 0 }]]
+    },
+    "Manter só as novas": {
+      "main": [[{ "node": "Claude: compatibilidade", "type": "main", "index": 0 }]]
+    },
+    "Claude: compatibilidade": {
+      "main": [[{ "node": "Ler score", "type": "main", "index": 0 }]]
+    },
+    "Ler score": {
+      "main": [[{ "node": "Corte de compatibilidade", "type": "main", "index": 0 }]]
+    },
+    "Corte de compatibilidade": {
+      "main": [[{ "node": "Notion: criar vaga", "type": "main", "index": 0 }]]
+    },
+    "Notion: criar vaga": {
+      "main": [[{ "node": "Resumo pra Hermess", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {}
+}

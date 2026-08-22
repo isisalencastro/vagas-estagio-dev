@@ -1,0 +1,43 @@
+services:
+  reach-bridge:
+    build: ./bridge
+    container_name: reach-bridge
+    restart: unless-stopped
+    env_file: .env
+    # Sem "ports:" de proposito. O bridge nao precisa ser alcancavel da
+    # internet - so o n8n e a Hermess falam com ele, pela rede interna do
+    # Docker, usando http://reach-bridge:8765.
+    expose:
+      - "8765"
+    networks:
+      - vagas
+
+  # Ja tem n8n rodando na VPS? Apague este bloco e apenas conecte o container
+  # existente a rede: docker network connect vagas-estagio-dev_vagas <n8n>
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+      - GENERIC_TIMEZONE=America/Sao_Paulo
+      - TZ=America/Sao_Paulo
+      - N8N_DIAGNOSTICS_ENABLED=false
+      # Sem isso o n8n avisa a cada boot que as credenciais estao sem criptografia.
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - vagas
+    depends_on:
+      - reach-bridge
+
+volumes:
+  n8n_data:
+
+networks:
+  vagas:
+    driver: bridge

@@ -1,168 +1,165 @@
-# Vagas de Estágio Dev — n8n + Notion + Claude
+# Internship Job Radar · n8n + Notion + Claude
 
-Busca vagas de **estágio em desenvolvimento no Brasil**, pontua cada uma contra
-o seu perfil com a Claude API, e grava no Notion só o que passar de 70% de
-compatibilidade. Roda sozinho 2× por dia e também sob demanda, quando a Hermess
-chamar pelo WhatsApp.
+🇺🇸 English · 🇧🇷 [Leia em português](README.pt-BR.md)
+
+Finds **software development internships in Brazil**, scores each listing against your profile with the Claude API,
+and saves to Notion only the ones above 70% compatibility. It runs on its own twice a day and on demand, when a
+WhatsApp assistant (Hermes) calls it.
 
 ```
                     ┌───────────────────────────────────────────┐
-  Hermess (WhatsApp)│  POST /webhook/buscar-vagas               │
+  Hermes (WhatsApp) │  POST /webhook/buscar-vagas               │
         │           │                                           │
         ▼           ▼                                           │
   ┌──────────────────────┐   POST /search   ┌──────────────────┐│
   │        n8n           │─────────────────▶│   reach-bridge   ││
-  │  (workflow de 13 nós)│◀─────────────────│  FastAPI :8765   ││
-  └──────────┬───────────┘   37 vagas       └────────┬─────────┘│
+  │  (13-node workflow)  │◀─────────────────│  FastAPI :8765   ││
+  └──────────┬───────────┘   37 listings    └────────┬─────────┘│
              │                                       │          │
-             │ 1 chamada por vaga nova               ├─ LinkedIn (guest API)
+             │ 1 call per new listing                ├─ LinkedIn (guest API)
              ▼                                       ├─ Gupy     (Jina Reader)
-      ┌──────────────┐                               └─ Indeed   (bloqueado ⚠)
-      │  Claude API  │  score 0-100 + motivo
-      │  (Opus 5)    │
+      ┌──────────────┐                               └─ Indeed   (blocked ⚠)
+      │  Claude API  │  score 0-100 + reason
       └──────┬───────┘
-             │  só o que passa de 70%
+             │  only what scores above 70%
              ▼
       ┌──────────────┐
       │    Notion    │
       └──────────────┘
 ```
 
+## Highlights
+
+- **Python scraping microservice** (FastAPI) with pluggable source adapters and anti-bot detection.
+- **LLM-as-a-judge scoring** with the Claude API, returning a 0-100 score and a reason per listing.
+- **Two-layer deduplication**: canonical URLs plus `(title, company)` matching, then a Notion lookup before scoring,
+  so nothing is stored or paid for twice.
+- **Rate limiting and fault isolation**: per-API throttling and `continueRegularOutput` so one failure never takes down
+  the batch.
+- **Secure by default**: the bridge publishes no host port, lives only on the internal Docker network and requires an
+  API key.
+- **Cheap to run**: about US$ 3 to 5 per month.
+
 ---
 
-## O que funciona, e o que não
+## What works and what doesn't
 
-Tudo abaixo foi testado de verdade contra a web em 21/08/2026, não é estimativa.
+Everything below was tested live against the web on 2026-08-21; none of it is an estimate.
 
-| Fonte | Situação | Como |
+| Source | Status | How |
 |---|---|---|
-| **LinkedIn** | ✅ funciona | `jobs-guest` API pública — título, empresa, cidade, data **e a descrição completa** (1.6k–4.5k caracteres), sem login e sem cookie. |
-| **Gupy** | ✅ funciona | Portal público lido via Jina Reader. Traz título, empresa, cidade e data. Não traz descrição — o card do portal não tem. |
-| **Indeed** | ❌ bloqueado | Cloudflare (`Just a moment...`). Sem endpoint anônimo; a API de publisher foi descontinuada. Ver abaixo. |
+| **LinkedIn** | ✅ works | Public `jobs-guest` API: title, company, city, date **and the full description** (1.6k–4.5k characters), with no login and no cookie. |
+| **Gupy** | ✅ works | Public portal read through Jina Reader. Returns title, company, city and date. No description: the portal card does not have one. |
+| **Indeed** | ❌ blocked | Cloudflare (`Just a moment...`). No anonymous endpoint, and the publisher API was discontinued. See below. |
 
-Um teste real da bridge (3 termos de busca × 3 fontes): **50 vagas brutas → 37
-únicas depois da deduplicação, em 2,9 segundos.**
+A real bridge run (3 search terms × 3 sources): **50 raw listings → 37 unique after deduplication, in 2.9 seconds.**
 
-### Sobre o Indeed
+### About Indeed
 
-O adapter está pronto e ligado, mas o Cloudflare barra o acesso anônimo. Ele
-**nunca devolve lista vazia em silêncio** — reporta o motivo no campo
-`stats.notes` da resposta, e esse aviso sobe até a mensagem que a Hermess manda
-no WhatsApp. Se o Indeed abrir, ele volta a funcionar sozinho.
+The adapter is ready and enabled, but Cloudflare blocks anonymous access. It **never silently returns an empty
+list**: it reports the reason in the `stats.notes` field of the response, and that warning reaches the WhatsApp
+message. If Indeed opens up, it starts working again on its own.
 
-Única saída conhecida: uma `JINA_API_KEY` (a tier paga do Reader renderiza JS e
-*às vezes* passa). Avaliei o **Programathor** como substituto e **descartei** —
-a listagem dele não renderiza para o Reader, só devolve links de filtro.
+The only known way around it is a `JINA_API_KEY` (the paid Reader tier renders JS and *sometimes* gets through).
+Programathor was evaluated as a replacement and **dropped**: its listing page does not render for the Reader, only
+filter links come back.
 
-Na prática, LinkedIn + Gupy cobrem bem o mercado de estágio em dev no BR.
+In practice, LinkedIn + Gupy cover the Brazilian dev internship market well.
 
-### Sobre o `agent-reach`
+### About `agent-reach`
 
-Você pediu o [`Panniantong/Agent-Reach`](https://github.com/Panniantong/Agent-Reach)
-(73.9k ⭐), e a intenção está respeitada — mas vale explicar a forma.
+The original request was to use [`Panniantong/Agent-Reach`](https://github.com/Panniantong/Agent-Reach). Agent-Reach
+**is not an API**: it is a CLI capability layer (installs, diagnoses and routes backends) meant for an *agent* to use
+through a shell. It runs no HTTP or MCP server. Since this project has **two** consumers, n8n and the WhatsApp
+assistant, the integration became an HTTP service (`reach-bridge`) that uses the same reading strategy Agent-Reach
+would: public guest APIs and **Jina Reader**, which is exactly the backend of its `web` channel.
 
-O Agent-Reach **não é uma API**: é uma camada de capacidade em CLI (instala,
-diagnostica e roteia backends) feita para um *agente* usar por shell. Ele não
-sobe servidor HTTP nem MCP. Como aqui existem **dois** consumidores — o n8n e a
-Hermess — a integração virou um serviço HTTP (`reach-bridge`) que usa a mesma
-estratégia de leitura que o Agent-Reach usaria: guest APIs públicos e o **Jina
-Reader**, que é exatamente o backend do canal `web` dele.
-
-Ganho concreto: LinkedIn sem cookie. O README do próprio Agent-Reach recomenda
-**conta descartável** para os canais que exigem cookie, porque raspar logado
-fere o ToS e arrisca banimento. O caminho `jobs-guest` evita isso inteiro.
-
-Se quiser o Agent-Reach instalado na VPS para a Hermess usar em *outras* coisas
-(Twitter, Reddit, YouTube, GitHub), ele convive numa boa — só não é o que move
-este workflow.
+Concrete gain: LinkedIn without cookies. Agent-Reach's own README recommends a **throwaway account** for cookie-based
+channels, because scraping while logged in breaks the ToS and risks a ban. The `jobs-guest` path avoids that entirely.
 
 ---
 
-## Instalação
+## Installation
 
-### 1. Subir a bridge
+### 1. Start the bridge
 
 ```bash
 cd ~/vagas-estagio-dev
 cp .env.example .env
 
-# gere os dois segredos
-echo "BRIDGE_API_KEY=$(openssl rand -hex 24)"   # cole no .env
-echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)" # cole no .env
+# generate the two secrets
+echo "BRIDGE_API_KEY=$(openssl rand -hex 24)"     # paste into .env
+echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)" # paste into .env
 
 docker compose up -d --build
-docker compose logs -f reach-bridge   # espere "Application startup complete"
+docker compose logs -f reach-bridge   # wait for "Application startup complete"
 ```
 
-> **Já tem n8n rodando na VPS?** Apague o bloco `n8n:` do `docker-compose.yml`,
-> suba só a bridge, e conecte o seu container à rede:
+> **Already running n8n on your server?** Delete the `n8n:` block from `docker-compose.yml`, start only the bridge, and
+> connect your container to the network:
 > ```bash
-> docker network connect vagas-estagio-dev_vagas <nome-do-seu-n8n>
+> docker network connect vagas-estagio-dev_vagas <your-n8n-container>
 > ```
-> O endereço `http://reach-bridge:8765` passa a funcionar de dentro dele.
+> `http://reach-bridge:8765` then works from inside it.
 
-Teste (de dentro da rede do Docker):
+Test (from inside the Docker network):
 
 ```bash
 docker compose exec n8n wget -qO- http://reach-bridge:8765/health
 ```
 
-### 2. Preparar o Notion
+### 2. Prepare Notion
 
-Siga [`notion/SCHEMA.md`](notion/SCHEMA.md) — os nomes das propriedades precisam
-bater exatamente, e tem um passo de permissão que derruba quase todo mundo.
+Follow [`notion/SCHEMA.md`](notion/SCHEMA.md): property names must match exactly, and there is a permission step that
+trips up almost everyone.
 
-### 3. Credenciais no n8n
+### 3. Credentials in n8n
 
-`Settings → Credentials → Add credential`. São três, todas do tipo
-**Header Auth**:
+`Settings → Credentials → Add credential`. There are three, all of type **Header Auth**:
 
-| Nome da credencial | Name | Value |
+| Credential name | Name | Value |
 |---|---|---|
-| `reach-bridge X-API-Key` | `X-API-Key` | o `BRIDGE_API_KEY` do `.env` |
-| `Notion Authorization Bearer` | `Authorization` | `Bearer ntn_seu_token_aqui` |
-| `Anthropic x-api-key` | `x-api-key` | sua chave de <https://console.anthropic.com> |
+| `reach-bridge X-API-Key` | `X-API-Key` | the `BRIDGE_API_KEY` from `.env` |
+| `Notion Authorization Bearer` | `Authorization` | `Bearer ntn_your_token_here` |
+| `Anthropic x-api-key` | `x-api-key` | your key from <https://console.anthropic.com> |
 
-> Header Auth genérico em vez das credenciais nativas de propósito: assim o
-> workflow controla explicitamente os headers `Notion-Version` e
-> `anthropic-version`, sem depender do que cada versão do n8n injeta.
+> Generic Header Auth instead of the native credentials is on purpose: the workflow explicitly controls the
+> `Notion-Version` and `anthropic-version` headers, without depending on what each n8n version injects.
 
-### 4. Importar o workflow
+### 4. Import the workflow
 
 `Workflows → ⋯ → Import from File` → `n8n/workflow-vagas-estagio.json`.
 
-Depois abra o nó **Configuração** e ajuste:
+Then open the **Configuração** node and set:
 
-- `notion_db_id` — o ID da sua database.
-- `perfil_system` — **o mais importante.** O texto vem com um perfil de exemplo;
-  troque pela sua stack real, sua cidade, e o que você não quer receber. A
-  qualidade do corte de 70% depende quase inteiramente daqui.
-- `corte_minimo` — 70.
+- `notion_db_id`: your database ID.
+- `perfil_system`: **the most important one.** It ships with a sample profile; replace it with your real stack, your
+  city and what you don't want to receive. The quality of the 70% cut depends almost entirely on this.
+- `corte_minimo`: 70.
 
-Reassocie as três credenciais nos nós que as usam (o n8n não casa por ID entre
-instalações) e **ative** o workflow.
+Re-link the three credentials in the nodes that use them (n8n does not match them by ID across installs) and
+**activate** the workflow.
 
 ---
 
-## Como rodar
+## Running
 
-**Automático:** 08:17 e 18:17, dias úteis. Os minutos quebrados são de
-propósito — todo mundo agenda no `:00` e é o pior horário pra bater em API.
+**Automatic:** 08:17 and 18:17 on weekdays. The odd minutes are deliberate: everyone schedules at `:00`, the worst time
+to hit an API.
 
-**Manual:** botão *Execute workflow* no n8n.
+**Manual:** the *Execute workflow* button in n8n.
 
-**Pela Hermess:**
+**From the WhatsApp assistant:**
 
 ```bash
-curl -X POST https://SEU-N8N/webhook/buscar-vagas \
+curl -X POST https://YOUR-N8N/webhook/buscar-vagas \
   -H 'content-type: application/json' \
   -d '{"remote_only": true, "since_days": 3}'
 ```
 
-Body é todo opcional: `keywords[]`, `sources[]`, `location`, `since_days`,
-`remote_only`, `limit_per_source`.
+The body is optional: `keywords[]`, `sources[]`, `location`, `since_days`, `remote_only`, `limit_per_source`.
 
-A resposta já vem pronta pro WhatsApp:
+The response is ready for WhatsApp (message text in Portuguese):
 
 ```json
 {
@@ -174,18 +171,17 @@ A resposta já vem pronta pro WhatsApp:
 }
 ```
 
-A Hermess só precisa mandar o campo `texto`. Se ela usa definição de tool em
-JSON, isto basta:
+The assistant only needs to send the `texto` field. If it uses JSON tool definitions, this is enough:
 
 ```json
 {
   "name": "buscar_vagas_estagio",
-  "description": "Busca vagas de estágio em desenvolvimento no LinkedIn e na Gupy, pontua a compatibilidade com o perfil da Isis e salva no Notion as que passarem de 70%. Retorna um resumo pronto para enviar.",
+  "description": "Searches LinkedIn and Gupy for software development internships, scores how well each one matches the candidate profile and saves those above 70% to Notion. Returns a summary ready to send.",
   "input_schema": {
     "type": "object",
     "properties": {
-      "remote_only": { "type": "boolean", "description": "Só vagas remotas" },
-      "since_days":  { "type": "integer", "description": "Janela em dias (1-30)" },
+      "remote_only": { "type": "boolean", "description": "Remote listings only" },
+      "since_days":  { "type": "integer", "description": "Time window in days (1-30)" },
       "keywords":    { "type": "array", "items": { "type": "string" } }
     }
   }
@@ -194,85 +190,79 @@ JSON, isto basta:
 
 ---
 
-## Custo
+## Cost
 
-O scoring usa **`claude-opus-5`**. Só vaga **nova** é pontuada — o que já está
-no Notion é descartado antes de chegar na LLM.
+Scoring uses the model configured in the **Claude: compatibilidade** node. Only **new** listings are scored: anything
+already in Notion is dropped before it reaches the LLM.
 
-| Momento | Vagas pontuadas | Custo aproximado |
+| Moment | Listings scored | Approximate cost |
 |---|---|---|
-| Primeira execução | ~37 | ~US$ 0,70 |
-| Dia normal | 3–8 novas | ~US$ 0,10 |
-| Mês | — | ~US$ 3 a 5 |
+| First run | ~37 | ~US$ 0.70 |
+| Normal day | 3–8 new | ~US$ 0.10 |
+| Month | — | ~US$ 3 to 5 |
 
-O nó usa `effort: 'low'`, que é o suficiente pra uma classificação curta.
-Prompt caching não ajudaria: o system prompt tem ~450 tokens e o mínimo
-cacheável é ~1024. Se quiser gastar menos, dá pra trocar `claude-opus-5` por
-`claude-sonnet-5` no nó **Claude: compatibilidade** — a decisão é sua; o Opus
-erra menos em julgar "isso é estágio de verdade?".
+The node uses `effort: 'low'`, which is enough for a short classification. Prompt caching would not help: the system
+prompt is ~450 tokens and the minimum cacheable size is ~1024. To spend less, switch to a smaller model in that node;
+the larger one is better at judging "is this really an internship?".
 
 ---
 
-## Detalhes que importam
+## Details that matter
 
-**Deduplicação em duas camadas.** A bridge normaliza a URL (tira `?refId=`,
-`?jobBoardSource=` etc.) e também compara `(título, empresa)` — a mesma vaga
-aparece no LinkedIn e na Gupy com URLs completamente diferentes. Depois, o
-workflow consulta o Notion vaga a vaga antes de pontuar, então nada é gravado
-nem pago duas vezes.
+**Two-layer deduplication.** The bridge normalizes URLs (strips `?refId=`, `?jobBoardSource=` etc.) and also compares
+`(title, company)`, because the same listing shows up on LinkedIn and Gupy with completely different URLs. Then the
+workflow checks Notion listing by listing before scoring, so nothing is stored or paid for twice.
 
-**Remoto.** A heurística lê "remoto/home office/presencial/híbrido" e dá
-precedência ao presencial (vaga híbrida quase sempre cita "remoto" no texto).
-O valor final que vai pro Notion é o do **Claude**, que leu a descrição inteira.
+**Remote work.** The heuristic reads "remoto/home office/presencial/híbrido" and gives precedence to on-site (hybrid
+listings almost always mention "remote" somewhere). The final value saved to Notion comes from **Claude**, which read
+the whole description.
 
-**Limites de taxa.** Notion em lotes de 3/s (o limite deles), Claude em 4/s,
-e as descrições do LinkedIn com no máximo 4 requisições simultâneas — o
-`jobs-guest` devolve 429 rápido se você forçar.
+**Rate limits.** Notion in batches of 3/s (their limit), Claude at 4/s, and LinkedIn descriptions with at most 4
+concurrent requests, since `jobs-guest` returns 429 quickly if you push it.
 
-**Falha isolada.** Os nós de rede usam `onError: continueRegularOutput`. Uma
-vaga que falhe no scoring fica com 0, é barrada pelo corte e aparece no campo
-`erro_scoring`, sem derrubar as outras 36.
+**Isolated failures.** Network nodes use `onError: continueRegularOutput`. A listing that fails scoring gets 0, is
+blocked by the cut and shows up in the `erro_scoring` field, without taking down the other 36.
 
-**Segurança.** A bridge não publica porta no host — só existe na rede interna
-do Docker, e ainda exige `X-API-Key`. Não adicione um `ports:` a ela.
+**Security.** The bridge publishes no host port: it exists only on the internal Docker network and still requires
+`X-API-Key`. Do not add a `ports:` entry to it.
 
 ---
 
-## Desenvolvimento local
+## Local development
 
 ```bash
 cd bridge
-uv venv .venv --python 3.12          # 3.14 não tem wheel de lxml/pydantic-core
+uv venv .venv --python 3.12          # 3.14 has no lxml/pydantic-core wheels yet
 uv pip install --python .venv/bin/python -r requirements.txt
-BRIDGE_API_KEY=teste ./.venv/bin/uvicorn main:app --port 8765
+BRIDGE_API_KEY=test ./.venv/bin/uvicorn main:app --port 8765
 
 curl -s -X POST localhost:8765/search \
-  -H 'content-type: application/json' -H 'X-API-Key: teste' \
+  -H 'content-type: application/json' -H 'X-API-Key: test' \
   -d '{"since_days":14,"limit_per_source":10}' | jq '.stats'
 ```
 
-| Rota | O que faz |
+| Route | What it does |
 |---|---|
-| `GET /health` | Status por fonte, sem buscar nada. |
-| `GET /sources` | Fontes registradas. |
-| `POST /search` | Busca, deduplica e devolve vagas normalizadas. |
+| `GET /health` | Status per source, without searching. |
+| `GET /sources` | Registered sources. |
+| `POST /search` | Searches, deduplicates and returns normalized listings. |
 
-### Estrutura
+### Structure
 
 ```
 bridge/
 ├── main.py                # FastAPI: /health, /sources, /search + dedup
-├── models.py              # Job normalizado, detecção de remoto, URL canônica
-├── http_utils.py          # client HTTP, Jina Reader, detector de anti-bot
-├── markdown_utils.py      # parser do markdown do Jina (colchetes aninhados)
+├── models.py              # Normalized Job, remote detection, canonical URL
+├── http_utils.py          # HTTP client, Jina Reader, anti-bot detector
+├── markdown_utils.py      # Parser for Jina's Markdown (nested brackets)
 └── adapters/
-    ├── linkedin.py        # guest API + descrição completa
-    ├── gupy.py            # portal via Jina
-    └── indeed.py          # melhor esforço; reporta o bloqueio
+    ├── linkedin.py        # guest API + full description
+    ├── gupy.py            # portal through Jina
+    └── indeed.py          # best effort; reports the block
 n8n/workflow-vagas-estagio.json
 notion/SCHEMA.md
 ```
 
-Para adicionar uma fonte: crie `adapters/nova.py` com `NAME`, `REQUIRES_AUTH` e
-`async def search(...) -> tuple[list[Job], str]`, e registre em
-`adapters/__init__.py`. O resto (dedup, scoring, Notion) não muda.
+To add a source: create `adapters/new.py` with `NAME`, `REQUIRES_AUTH` and
+`async def search(...) -> tuple[list[Job], str]`, and register it in `adapters/__init__.py`. Everything else (dedup,
+scoring, Notion) stays the same.

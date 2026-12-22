@@ -1,13 +1,15 @@
 services:
   reach-bridge:
-    build: ./bridge
+    build: .
     container_name: reach-bridge
     restart: unless-stopped
     env_file: .env
-    # No "ports:" on purpose: only n8n talks to the bridge, over the internal
-    # Docker network, at http://reach-bridge:8765.
-    expose:
-      - "8765"
+    # n8n reaches it at http://reach-bridge:8765, over the internal network.
+    # The web interface opens only on this computer: http://localhost:8765
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - radar_data:/data
     networks:
       - vagas
 
@@ -35,6 +37,7 @@ services:
       - reach-bridge
 
 volumes:
+  radar_data:
   n8n_data:
 
 networks:

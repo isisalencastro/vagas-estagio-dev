@@ -11,9 +11,9 @@ from urllib.parse import quote
 
 import httpx
 
-from http_utils import fetch_jina, looks_blocked
-from markdown_utils import iter_links
-from models import UNKNOWN_COMPANY, Job, detect_remote
+from ..http_utils import fetch_jina, looks_blocked
+from ..markdown_utils import iter_links
+from ..models import UNKNOWN_COMPANY, Job, detect_remote
 
 NAME = "gupy"
 REQUIRES_AUTH = False
@@ -22,17 +22,42 @@ SEARCH_URL = "https://portal.gupy.io/job-search/term={term}"
 _JOB_URL_RE = r"https://[\w.-]+\.gupy\.io/job/[^)\s]+"
 
 # The portal answers in English or Portuguese depending on the locale.
-_MODALITY_RE = re.compile(
-    r"\b(On\s*site|Remote|Hybrid|Presencial|Remoto|H[ií]brido)\b", re.IGNORECASE
-)
+_MODALITY_RE = re.compile(r"\b(On\s*site|Remote|Hybrid|Presencial|Remoto|H[ií]brido)\b", re.IGNORECASE)
 _DATE_RE = re.compile(r"(?:Published on|Publicada?\s+em)\s*:?\s*(\d{2})/(\d{2})/(\d{4})")
 # "... Campinas - SP" at the end: separates city and state from the title.
 # The leading `.*` is greedy on purpose, so the city takes the last possible
-# match. The cost: a two-word city keeps its first word in the title.
-_LOCATION_RE = re.compile(
-    r"^(?P<head>.*)\s+(?P<city>[A-ZÀ-Ú][^-/]{1,40}?)\s+-\s+(?P<uf>[A-Z]{2})\s*$"
+# match; `_split_location` then brings back the first words of longer names.
+_LOCATION_RE = re.compile(r"^(?P<head>.*)\s+(?P<city>[A-ZÀ-Ú][^-/]{1,40}?)\s+-\s+(?P<uf>[A-Z]{2})\s*$")
+_CITY_FIRST_WORDS = frozenset(
+    (
+        "São Santo Santa Belo Boa Campo Campina João Lauro Montes Nova Novo Passo "
+        "Ponta Porto Praia Ribeirão Sete Vila Volta"
+    ).split()
 )
+# Words that come before "de", "do", "da" or "dos" in a city name.
+_CITY_BEFORE_OF = frozenset(
+    (
+        "Aparecida Bernardo Caetano Cachoeiro Caxias Duque Embu Feira Foz Itapecerica "
+        "Jaboatão Jaraguá José Juiz Mogi Rio Santana Taboão Vitória"
+    ).split()
+)
+# Badge the portal prints right after the title of a talent pool.
+_BADGE_RE = re.compile(r"\s+(Talent Pool|Banco de Talentos)$")
 _REMOTE_MODALITIES = {"remote", "remoto"}
+
+
+def _split_location(head: str) -> tuple[str, str]:
+    """Split "Dev Intern São José dos Campos - SP" into title and location."""
+    match = _LOCATION_RE.match(head)
+    if not match:
+        return head, ""
+    title, city = match["head"].split(), match["city"].split()
+    if len(title) > 2 and title[-1] in {"de", "do", "da", "dos", "das"} and title[-2] in _CITY_BEFORE_OF:
+        city = title[-2:] + city
+        title = title[:-2]
+    if len(title) > 1 and title[-1] in _CITY_FIRST_WORDS:
+        city.insert(0, title.pop())
+    return " ".join(title), f"{' '.join(city)} - {match['uf']}"
 
 
 def _parse_card(text: str, url: str) -> Job | None:
@@ -57,11 +82,7 @@ def _parse_card(text: str, url: str) -> Job | None:
     else:
         head = _DATE_RE.split(rest)[0].strip()
 
-    location = ""
-    if lm := _LOCATION_RE.match(head):
-        location = f"{lm.group('city')} - {lm.group('uf')}"
-        head = lm.group("head").strip()
-
+    head, location = _split_location(_BADGE_RE.sub("", head))
     title = head.strip(" -|")
     if not title:
         return None

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 UNKNOWN_COMPANY = "Not informed"
@@ -26,7 +26,7 @@ _ONSITE_HINTS = re.compile(
 
 def today_iso() -> str:
     """Today in UTC as YYYY-MM-DD (the format Notion expects)."""
-    return datetime.now(timezone.utc).date().isoformat()
+    return datetime.now(UTC).date().isoformat()
 
 
 def detect_remote(*fragments: str) -> bool:

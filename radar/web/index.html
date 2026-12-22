@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Radar</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1><img src="icon.svg" alt="" width="44" height="44">Job Radar</h1>
+    <p id="demo" hidden>Demo: postings and scores are invented, and nothing is saved.</p>
+    <div class="actions">
+      <button type="button" class="ghost" id="open-profile">My profile</button>
+      <button type="button" id="open-search">Search now</button>
+    </div>
+  </header>
+
+  <p id="notice" role="status" hidden></p>
+
+  <nav id="tabs" aria-label="Status"></nav>
+
+  <main>
+    <section class="left" aria-label="Postings">
+      <div class="filters">
+        <input type="search" id="text" placeholder="Filter by title or company" aria-label="Filter by title or company">
+        <label class="check"><input type="checkbox" id="remote"> Remote</label>
+        <label class="range">Score from <output id="min-out" for="min">0</output><input type="range" id="min" min="0" max="100" step="10" value="0"></label>
+      </div>
+      <ol id="list"></ol>
+      <p id="empty" hidden></p>
+    </section>
+    <article id="detail" aria-live="polite" tabindex="-1"></article>
+  </main>
+
+  <dialog id="search-dialog" aria-labelledby="search-title">
+    <form method="dialog">
+      <h2 id="search-title">New search</h2>
+      <label>Search terms, one per line<textarea id="keywords" rows="3" placeholder="Empty uses the default internship terms"></textarea></label>
+      <label>Published in the last <span class="inline"><input type="number" id="days" min="1" max="30" value="7" required> days</span></label>
+      <label class="check"><input type="checkbox" id="only-remote"> Only remote</label>
+      <label class="check"><input type="checkbox" id="with-score"> Score the new ones with Claude (uses your API credits)</label>
+      <div class="buttons"><button value="cancel" class="ghost" formnovalidate>Cancel</button><button value="ok">Search</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="profile-dialog" aria-labelledby="profile-title">
+    <form method="dialog">
+      <h2 id="profile-title">My profile</h2>
+      <p>Claude reads this to score each posting. Say what you study, what you know, where you can work and what you do not want.</p>
+      <label>Profile<textarea id="profile" rows="10" maxlength="8000"></textarea></label>
+      <div class="buttons"><button value="cancel" class="ghost" formnovalidate>Cancel</button><button value="ok">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="key-dialog" aria-labelledby="key-title">
+    <form method="dialog">
+      <h2 id="key-title">Access key</h2>
+      <p>This server is protected. Use the value of BRIDGE_API_KEY.</p>
+      <label>Key<input type="password" id="key" autocomplete="off" required></label>
+      <div class="buttons"><button value="ok">Enter</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -15,8 +15,8 @@ import re
 import httpx
 from bs4 import BeautifulSoup
 
-from http_utils import fetch_html
-from models import UNKNOWN_COMPANY, Job, detect_remote
+from ..http_utils import fetch_html
+from ..models import UNKNOWN_COMPANY, Job, detect_remote
 
 NAME = "linkedin"
 REQUIRES_AUTH = False
@@ -82,9 +82,7 @@ async def _fetch_description(client: httpx.AsyncClient, job: Job) -> None:
         except httpx.HTTPError:
             return  # optional: scoring falls back to the title
     soup = BeautifulSoup(html, "lxml")
-    body = soup.select_one("div.show-more-less-html__markup") or soup.select_one(
-        "section.description"
-    )
+    body = soup.select_one("div.show-more-less-html__markup") or soup.select_one("section.description")
     if body:
         job.description = body.get_text(" ", strip=True)[:6000]
         # The description is usually clearer about remote work than the header.

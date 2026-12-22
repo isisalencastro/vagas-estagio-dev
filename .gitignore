@@ -1,8 +1,15 @@
-# Secrets
+# Secrets and personal data
 .env
+/profile.md
+*.db
+*.csv
 
 # Local environment
 .venv/
-.pytest_cache/
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/

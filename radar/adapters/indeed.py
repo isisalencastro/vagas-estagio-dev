@@ -11,9 +11,9 @@ from urllib.parse import urlencode
 
 import httpx
 
-from http_utils import fetch_jina, looks_blocked
-from markdown_utils import iter_links
-from models import UNKNOWN_COMPANY, Job, detect_remote
+from ..http_utils import fetch_jina, looks_blocked
+from ..markdown_utils import iter_links
+from ..models import UNKNOWN_COMPANY, Job, detect_remote
 
 NAME = "indeed"
 REQUIRES_AUTH = False
@@ -21,10 +21,7 @@ REQUIRES_AUTH = False
 BASE = "https://br.indeed.com/jobs"
 _JOB_URL_RE = r"https://br\.indeed\.com/(?:viewjob\?jk=|rc/clk\?jk=)[^)\s]+"
 
-BLOCKED_NOTE = (
-    "blocked by Cloudflare: set JINA_API_KEY to try the Reader tier that "
-    "renders JavaScript"
-)
+BLOCKED_NOTE = "blocked by Cloudflare: set JINA_API_KEY to try the Reader tier that renders JavaScript"
 
 
 async def search(

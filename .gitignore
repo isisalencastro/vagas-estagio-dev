@@ -1,7 +1,8 @@
-# Segredos: BRIDGE_API_KEY, N8N_ENCRYPTION_KEY, tokens.
+# Secrets
 .env
 
-# Ambiente local da bridge (recriável: ver README > Desenvolvimento local)
-bridge/.venv/
+# Local environment
+.venv/
+.pytest_cache/
 __pycache__/
 *.py[cod]

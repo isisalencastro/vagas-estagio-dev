@@ -2,13 +2,13 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# lxml traz wheel pronta para slim; sem build-essential a imagem fica pequena.
+# lxml ships a wheel for slim images, so no build tools are needed.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# Roda sem privilegio: o servico so faz GET na internet publica.
+# Run without privileges.
 RUN useradd --create-home --uid 10001 bridge
 USER bridge
 

@@ -1,12 +1,8 @@
-"""Utilitarios HTTP compartilhados pelos adapters.
+"""HTTP helpers shared by the adapters.
 
-Duas formas de ler a web aqui:
-
-* `fetch_html`  - GET direto. Usado onde a fonte tem endpoint publico estavel
-                  (o guest API do LinkedIn).
-* `fetch_jina`  - GET via r.jina.ai, que renderiza a pagina e devolve markdown
-                  limpo. Usado onde so existe HTML de SPA (Gupy, Programathor).
-                  E o mesmo backend que o Agent-Reach usa no canal "web".
+* `fetch_html`: direct GET, for sources with a stable public endpoint.
+* `fetch_jina`: GET through r.jina.ai, which renders the page and returns
+  Markdown. Used where the raw HTML is an empty single-page app.
 """
 
 from __future__ import annotations
@@ -24,8 +20,7 @@ UA = (
 JINA_PREFIX = "https://r.jina.ai/"
 TIMEOUT = httpx.Timeout(60.0, connect=15.0)
 
-# Marcadores de bloqueio anti-bot. Se aparecerem, o conteudo veio, mas e uma
-# pagina de desafio - nao adianta tentar parsear.
+# Signs of an anti-bot challenge page: content arrived, but not the postings.
 _BLOCK_MARKERS = (
     "just a moment",
     "enable javascript and cookies",
@@ -58,21 +53,15 @@ async def fetch_html(
 
 
 async def fetch_jina(client: httpx.AsyncClient, url: str) -> str:
-    """Le uma URL via Jina Reader e devolve markdown.
-
-    Sem chave a tier gratuita ja resolve Gupy e Programathor. Com JINA_API_KEY
-    o Reader renderiza JS de verdade, o que aumenta (sem garantir) a chance de
-    passar por Cloudflare - ver adapters/indeed.py.
-    """
-    # O Reader responde 403 para User-Agent de browser (anti-hotlink), enquanto
-    # o client global usa um UA de Chrome porque o guest API do LinkedIn exige.
-    # Por isso o override por request - verificado: Chrome UA -> 403, este -> 200.
+    """Read a URL through Jina Reader. JINA_API_KEY is optional."""
+    # Reader answers 403 to a browser User-Agent, while the shared client needs
+    # one for LinkedIn, so it is overridden per request.
     headers = {"Accept": "text/plain", "User-Agent": "reach-bridge/1.0"}
     key = os.getenv("JINA_API_KEY", "").strip()
     if key:
         headers["Authorization"] = f"Bearer {key}"
         headers["X-Return-Format"] = "markdown"
-        # Espera a rede ficar ociosa: paginas de vaga carregam a lista via XHR.
+        # Job pages load the list after the first paint.
         headers["X-Wait-For-Selector"] = "body"
 
     r = await client.get(JINA_PREFIX + quote(url, safe=":/?&=%"), headers=headers)

@@ -1,14 +1,14 @@
-"""Adapters de fonte de vaga.
+"""Job source adapters.
 
-Cada adapter expoe:
+Each adapter exposes:
 
     NAME: str
     REQUIRES_AUTH: bool
     async def search(client, *, keywords, location, since_days, remote_only,
                      limit, fetch_details) -> tuple[list[Job], str]
 
-O segundo item da tupla e uma nota de status ("ok", ou o motivo da degradacao)
-que a rota /health e /search devolvem, para a fonte nunca falhar em silencio.
+The second item is a status note: "ok", or the reason the source did not
+deliver, so that no source fails silently.
 """
 
 from . import gupy, indeed, linkedin
@@ -19,9 +19,7 @@ REGISTRY = {
     indeed.NAME: indeed,
 }
 
-# As tres fontes pedidas. Na pratica LinkedIn e Gupy carregam a busca; o Indeed
-# fica atras de Cloudflare e reporta isso em vez de devolver lista vazia muda
-# (ver adapters/indeed.py). Mantido ligado para o dia em que abrir.
+# Indeed is usually blocked, and says so in its note.
 DEFAULT_SOURCES = ["linkedin", "gupy", "indeed"]
 
 __all__ = ["REGISTRY", "DEFAULT_SOURCES"]

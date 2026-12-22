@@ -1,14 +1,9 @@
-"""reach-bridge - expoe busca de vagas como HTTP, para o n8n e a Hermess.
+"""reach-bridge: job search over HTTP, used by the n8n workflow.
 
-O Agent-Reach e um CLI orientado a agente (camada de instalacao/roteamento);
-ele nao sobe servidor HTTP nem MCP. Como dois consumidores diferentes precisam
-da mesma busca, este servico e a camada de integracao: mesma estrategia de
-leitura (guest APIs publicos + Jina Reader), acessivel por HTTP.
-
-Rotas:
-    GET  /health   - status por fonte, sem fazer busca
-    GET  /sources  - fontes registradas e quais entram por padrao
-    POST /search   - busca, deduplica e devolve vagas normalizadas
+Routes:
+    GET  /health   status per source, without searching
+    GET  /sources  registered sources and which ones run by default
+    POST /search   search, deduplicate and return normalized postings
 """
 
 from __future__ import annotations
@@ -24,16 +19,15 @@ from pydantic import BaseModel, Field
 
 from adapters import DEFAULT_SOURCES, REGISTRY
 from http_utils import make_client
-from models import Job
+from models import UNKNOWN_COMPANY, Job
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("reach-bridge")
 
 API_KEY = os.getenv("BRIDGE_API_KEY", "").strip()
 
-# Termos padrao. Varios, porque anuncio de estagio em dev no BR nao usa um
-# vocabulario unico - "estagio em desenvolvimento", "estagiario de software",
-# "intern developer" trazem conjuntos diferentes.
+# Several default terms, because Brazilian internship ads do not share one
+# vocabulary: each of these returns a different set.
 DEFAULT_KEYWORDS = [
     "estágio desenvolvimento de software",
     "estágio desenvolvedor",
@@ -47,7 +41,7 @@ _state: dict[str, httpx.AsyncClient] = {}
 async def lifespan(app: FastAPI):
     _state["client"] = make_client()
     if not API_KEY:
-        log.warning("BRIDGE_API_KEY vazia - o servico esta aberto. Nao exponha a porta.")
+        log.warning("BRIDGE_API_KEY is empty: the service is open. Do not expose the port.")
     yield
     await _state["client"].aclose()
 
@@ -57,7 +51,7 @@ app = FastAPI(title="reach-bridge", version="1.0.0", lifespan=lifespan)
 
 def require_key(x_api_key: str | None = Header(default=None)) -> None:
     if API_KEY and x_api_key != API_KEY:
-        raise HTTPException(status_code=401, detail="X-API-Key invalida ou ausente")
+        raise HTTPException(status_code=401, detail="invalid or missing X-API-Key")
 
 
 class SearchRequest(BaseModel):
@@ -71,10 +65,10 @@ class SearchRequest(BaseModel):
 
 
 def _dedup(jobs: list[Job]) -> list[Job]:
-    """Remove repetidas por URL canonica e por (titulo, empresa).
+    """Drop repeats by canonical URL and by (title, company).
 
-    A segunda chave importa: a mesma vaga aparece no LinkedIn e na Gupy com
-    URLs completamente diferentes, e sem isso o Notion recebe duplicata.
+    The second key matters: the same posting shows up on LinkedIn and Gupy
+    with completely different URLs.
     """
     seen_url: set[str] = set()
     seen_pair: set[tuple[str, str]] = set()
@@ -83,7 +77,7 @@ def _dedup(jobs: list[Job]) -> list[Job]:
         pair = (job.title.casefold(), job.company.casefold())
         if job.dedup_key in seen_url:
             continue
-        if job.company.casefold() != "nao informado" and pair in seen_pair:
+        if job.company != UNKNOWN_COMPANY and pair in seen_pair:
             continue
         seen_url.add(job.dedup_key)
         seen_pair.add(pair)
@@ -115,7 +109,7 @@ async def search(req: SearchRequest) -> dict:
     if unknown:
         raise HTTPException(
             status_code=400,
-            detail=f"fonte desconhecida: {unknown}. Disponiveis: {sorted(REGISTRY)}",
+            detail=f"unknown source: {unknown}. Available: {sorted(REGISTRY)}",
         )
 
     client = _state["client"]
@@ -143,8 +137,8 @@ async def search(req: SearchRequest) -> dict:
 
     for source, result in zip(labels, results):
         if isinstance(result, BaseException):
-            log.exception("adapter %s falhou", source, exc_info=result)
-            notes[source].add(f"erro: {type(result).__name__}")
+            log.exception("adapter %s failed", source, exc_info=result)
+            notes[source].add(f"error: {type(result).__name__}")
             continue
         jobs, note = result
         raw.extend(jobs)
@@ -158,7 +152,7 @@ async def search(req: SearchRequest) -> dict:
             "total": len(deduped),
             "before_dedup": len(raw),
             "by_source": by_source,
-            # Notas nao-ok sao o canal honesto de "essa fonte nao entregou".
+            # Any note other than "ok" says why a source did not deliver.
             "notes": {s: sorted(n) for s, n in notes.items()},
             "keywords": req.keywords,
         },

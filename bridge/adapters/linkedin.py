@@ -1,12 +1,10 @@
-"""LinkedIn pelo guest API publico - sem login, sem cookie, sem ToS violado.
+"""LinkedIn public job pages: no login and no cookie.
 
-Endpoints usados (ambos respondem 200 anonimamente):
+  /jobs-guest/jobs/api/seeMoreJobPostings/search  list of cards
+  /jobs-guest/jobs/api/jobPosting/{job_id}        full description
 
-  /jobs-guest/jobs/api/seeMoreJobPostings/search  -> lista de cards
-  /jobs-guest/jobs/api/jobPosting/{job_id}        -> descricao completa
-
-Esse e o mesmo HTML que o LinkedIn serve pra visitante deslogado, o que evita
-o caminho de cookie que o README do Agent-Reach desaconselha.
+This is the HTML LinkedIn serves to a signed-out visitor. It is not an official
+API: keep the volume low and check their terms before using it.
 """
 
 from __future__ import annotations
@@ -18,7 +16,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from http_utils import fetch_html
-from models import Job, detect_remote
+from models import UNKNOWN_COMPANY, Job, detect_remote
 
 NAME = "linkedin"
 REQUIRES_AUTH = False
@@ -27,7 +25,7 @@ SEARCH_URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/se
 DETAIL_URL = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}"
 
 PAGE_SIZE = 25
-# O guest API 429 rapido se voce paralelizar demais as descricoes.
+# Too many descriptions in parallel quickly returns 429.
 _DETAIL_SEMAPHORE = asyncio.Semaphore(4)
 
 _JOB_ID_RE = re.compile(r"-(\d{6,})(?:\?|$)")
@@ -63,7 +61,7 @@ def _parse_cards(html: str) -> list[Job]:
         jobs.append(
             Job(
                 title=title,
-                company=company or "Nao informado",
+                company=company or UNKNOWN_COMPANY,
                 url=url,
                 source=NAME,
                 location=location,
@@ -82,14 +80,14 @@ async def _fetch_description(client: httpx.AsyncClient, job: Job) -> None:
         try:
             html = await fetch_html(client, DETAIL_URL.format(job_id=jid))
         except httpx.HTTPError:
-            return  # descricao e opcional; o score usa o titulo se faltar
+            return  # optional: scoring falls back to the title
     soup = BeautifulSoup(html, "lxml")
     body = soup.select_one("div.show-more-less-html__markup") or soup.select_one(
         "section.description"
     )
     if body:
         job.description = body.get_text(" ", strip=True)[:6000]
-        # A descricao costuma dizer a modalidade com mais clareza que o header.
+        # The description is usually clearer about remote work than the header.
         job.remote = detect_remote(job.location, job.title, job.description)
 
 
@@ -106,7 +104,7 @@ async def search(
     params = {
         "keywords": keywords,
         "location": location,
-        "f_E": "1",  # 1 = Internship (nivel de experiencia "Estagio")
+        "f_E": "1",  # 1 = Internship (experience level)
         "f_TPR": f"r{max(since_days, 1) * 86400}",
         "start": "0",
     }
@@ -122,13 +120,13 @@ async def search(
         except httpx.HTTPStatusError as exc:
             code = exc.response.status_code
             note = (
-                "rate limit do LinkedIn (429) - reduza a frequencia do schedule"
+                "LinkedIn rate limit (429): run it less often"
                 if code == 429
-                else f"HTTP {code} no guest API"
+                else f"HTTP {code} from LinkedIn"
             )
             break
         except httpx.HTTPError as exc:
-            note = f"falha de rede: {type(exc).__name__}"
+            note = f"network failure: {type(exc).__name__}"
             break
 
         page = _parse_cards(html)

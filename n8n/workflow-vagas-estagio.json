@@ -148,7 +148,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ page_size: 1, filter: { property: 'Link', url: { equals: $json.url } } }) }}",
+        "jsonBody": "={{ JSON.stringify({ page_size: 1, filter: { property: 'Link da vaga', url: { equals: $json.url } } }) }}",
         "options": {
           "batching": {
             "batch": {

@@ -1,8 +1,7 @@
-"""Gupy pelo portal publico, lido via Jina Reader.
+"""Gupy public portal, read through Jina Reader.
 
-A API interna (portal.api.gupy.io) responde 404 para chamadas externas - foi
-testada e nao e um caminho viavel. O portal e uma SPA, entao HTML cru vem
-vazio; o Jina renderiza e devolve markdown, que e o que parseamos aqui.
+The portal is a single-page app, so the raw HTML comes empty; Jina renders it
+and returns the Markdown parsed here.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ import httpx
 
 from http_utils import fetch_jina, looks_blocked
 from markdown_utils import iter_links
-from models import Job, detect_remote
+from models import UNKNOWN_COMPANY, Job, detect_remote
 
 NAME = "gupy"
 REQUIRES_AUTH = False
@@ -22,15 +21,14 @@ REQUIRES_AUTH = False
 SEARCH_URL = "https://portal.gupy.io/job-search/term={term}"
 _JOB_URL_RE = r"https://[\w.-]+\.gupy\.io/job/[^)\s]+"
 
-# O portal responde em EN ou PT dependendo do locale negociado - casamos os dois.
+# The portal answers in English or Portuguese depending on the locale.
 _MODALITY_RE = re.compile(
     r"\b(On\s*site|Remote|Hybrid|Presencial|Remoto|H[ií]brido)\b", re.IGNORECASE
 )
 _DATE_RE = re.compile(r"(?:Published on|Publicada?\s+em)\s*:?\s*(\d{2})/(\d{2})/(\d{4})")
-# "... Sao Paulo - SP" no fim do trecho: separa cidade/UF do titulo.
-# O `.*` inicial e guloso de proposito: empurra a cidade para a ultima
-# ocorrencia possivel. Sem isso, um titulo como "Software / Android Embarcado
-# Campinas - SP" casaria a partir de "Android" e comeria metade do titulo.
+# "... Campinas - SP" at the end: separates city and state from the title.
+# The leading `.*` is greedy on purpose, so the city takes the last possible
+# match. The cost: a two-word city keeps its first word in the title.
 _LOCATION_RE = re.compile(
     r"^(?P<head>.*)\s+(?P<city>[A-ZÀ-Ú][^-/]{1,40}?)\s+-\s+(?P<uf>[A-Z]{2})\s*$"
 )
@@ -42,7 +40,7 @@ def _parse_card(text: str, url: str) -> Job | None:
         company, _, rest = text.partition("###")
     else:
         company, rest = "", text
-    company = company.strip(" -|") or "Nao informado"
+    company = company.strip(" -|") or UNKNOWN_COMPANY
     rest = rest.strip()
     if not rest:
         return None
@@ -55,7 +53,7 @@ def _parse_card(text: str, url: str) -> Job | None:
     modality = ""
     if mm := _MODALITY_RE.search(rest):
         modality = mm.group(1)
-        head = rest[: mm.start()].strip()  # titulo + localidade
+        head = rest[: mm.start()].strip()  # title + location
     else:
         head = _DATE_RE.split(rest)[0].strip()
 
@@ -79,8 +77,7 @@ def _parse_card(text: str, url: str) -> Job | None:
         location=location,
         remote=remote,
         posted_at=posted_at,
-        # O card do portal nao traz a descricao; guardamos os metadados que
-        # existem para o scorer ter algum contexto alem do titulo.
+        # The card has no description; keep what exists as context for scoring.
         description=" ".join(x for x in (modality, rest[:800]) if x),
     )
 
@@ -99,10 +96,10 @@ async def search(
     try:
         md = await fetch_jina(client, url)
     except httpx.HTTPError as exc:
-        return [], f"falha ao ler o portal via Jina: {type(exc).__name__}"
+        return [], f"could not read the portal through Jina: {type(exc).__name__}"
 
     if looks_blocked(md):
-        return [], "Jina retornou pagina de desafio anti-bot"
+        return [], "Jina returned an anti-bot challenge page"
 
     jobs: list[Job] = []
     for text, job_url in iter_links(md, _JOB_URL_RE):
@@ -112,5 +109,5 @@ async def search(
 
     if remote_only:
         jobs = [j for j in jobs if j.remote]
-    note = "ok" if jobs else "nenhuma vaga no portal para esse termo"
+    note = "ok" if jobs else "no postings on the portal for this term"
     return jobs[:limit], note

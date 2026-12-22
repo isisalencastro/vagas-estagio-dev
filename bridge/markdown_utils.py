@@ -1,13 +1,12 @@
-"""Parsing do markdown que o Jina Reader devolve.
+"""Parser for the Markdown returned by Jina Reader.
 
-O Jina achata o card da vaga numa unica linha, no formato:
+Jina flattens a job card into one line, a link whose text contains an image:
 
-    [![Image 3](logo.png) v(dev) ### Titulo da vaga Sao Paulo - SP On site
+    [![Image 3](logo.png) v(dev) ### Job title Sao Paulo - SP On site
      Internship * * * Published on: 25/05/2026](https://x.gupy.io/job/abc)
 
-Ou seja: um link markdown cujo *texto* contem uma imagem aninhada. Regex
-ingenua (`\\[([^\\]]*)\\]`) quebra no `[` do `![Image ...]`, entao fazemos
-casamento de colchetes de verdade.
+A naive regex breaks on the `[` of the nested image, so brackets are matched
+properly instead.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ _MD_LINK_RE = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
 
 
 def _find_opening_bracket(md: str, close_idx: int) -> int:
-    """Anda pra tras a partir de um `]` ate achar o `[` correspondente."""
+    """Walk back from a `]` to its matching `[`."""
     depth = 0
     for i in range(close_idx, -1, -1):
         ch = md[i]
@@ -33,18 +32,18 @@ def _find_opening_bracket(md: str, close_idx: int) -> int:
 
 
 def clean_text(text: str) -> str:
-    """Remove imagens e links aninhados, deixando so o texto legivel."""
+    """Strip nested images and links, keeping the readable text."""
     text = _IMAGE_RE.sub(" ", text)
-    text = _MD_LINK_RE.sub(r"\1", text)  # [rotulo](url) -> rotulo
+    text = _MD_LINK_RE.sub(r"\1", text)  # [label](url) -> label
     text = text.replace("*", " ")
     return " ".join(text.split())
 
 
 def iter_links(md: str, url_pattern: str):
-    """Itera (texto_limpo, url) para cada link markdown cuja URL casa o padrao."""
+    """Yield (clean_text, url) for each Markdown link whose URL matches."""
     seen: set[str] = set()
     for m in re.finditer(url_pattern, md):
-        # A URL precisa estar logo apos um `](` para ser um link markdown.
+        # Only a URL right after `](` is a Markdown link.
         if m.start() < 2 or md[m.start() - 2 : m.start()] != "](":
             continue
         close_idx = m.start() - 2

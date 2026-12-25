@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .models import Job
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     model       TEXT,
     status      TEXT NOT NULL DEFAULT 'new' CHECK (status IN {STATUSES})
 );
+CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS jobs_score ON jobs (score DESC);
 """
 
@@ -64,6 +66,38 @@ class Store:
                 [job.to_dict() for job in jobs],
             )
         return self.db.total_changes - before
+
+    def deliver(self, items: list[tuple[Job, int | None, str, str]]) -> None:
+        """Save postings that n8n already scored: (job, score, reason, model).
+
+        A delivery can repeat, so it never touches the status you chose or a score that exists.
+        """
+        with self.db:
+            self.db.executemany(
+                """INSERT INTO jobs (key, title, company, url, source, location, remote, posted_at,
+                                     found_at, description, score, reason, model)
+                   VALUES (:dedup_key, :title, :company, :url, :source, :location, :remote, :posted_at,
+                           :found_at, :description, :score, :reason, :model)
+                   ON CONFLICT (key) DO UPDATE
+                   SET score = excluded.score, reason = excluded.reason, remote = excluded.remote,
+                       model = excluded.model
+                   WHERE jobs.score IS NULL AND excluded.score IS NOT NULL""",
+                [
+                    job.to_dict() | {"score": score, "reason": reason, "model": model}
+                    for job, score, reason, model in items
+                ],
+            )
+            self.db.execute(
+                "INSERT OR REPLACE INTO meta VALUES ('last_delivery', ?)", (datetime.now(UTC).isoformat(),)
+            )
+
+    def last_delivery(self) -> str | None:
+        row = self.db.execute("SELECT value FROM meta WHERE name = 'last_delivery'").fetchone()
+        return row["value"] if row else None
+
+    def counts(self) -> tuple[int, int]:
+        """How many postings exist, and how many have a score."""
+        return tuple(self.db.execute("SELECT COUNT(*), COUNT(score) FROM jobs").fetchone())
 
     def pending(self, limit: int) -> list[Job]:
         """Postings without a score, newest first. A failed one comes back next time."""

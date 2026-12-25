@@ -13,8 +13,8 @@ from .store import Store
 
 @dataclass
 class Report:
-    found: int
-    unique: int
+    found: int | None  # None when n8n does not say
+    unique: int | None
     new: int
     scored: int = 0
     warnings: list[str] = field(default_factory=list)

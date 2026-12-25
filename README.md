@@ -4,17 +4,24 @@ Finds software internships in Brazil, asks Claude how well each new one matches 
 
 **[Try the demo](https://isisalencastro.github.io/vagas-estagio-dev/)** (invented postings, nothing to install)
 
-![The interface: scored postings on the left, the selected one with the reason for its score on the right](docs/img/interface.png)
+![The interface: a table of scored postings, with the n8n back-end shown above it](docs/img/interface.png)
 
 ```
-LinkedIn ─┐
-Gupy ─────┼─▶ normalize ─▶ drop repeats ─▶ SQLite ─▶ Claude scores ─▶ web interface
-Indeed ───┘                                          the new ones     command line
-                    │                                                 CSV
-                    └─▶ POST /search ─▶ n8n workflow ─▶ Notion (optional)
+twice a day ───┐
+Run workflow ──┴─▶ n8n workflow ─▶ search ─▶ drop repeats ─▶ Claude scores ─┬─▶ table (web interface)
+                                     │                                      └─▶ Notion, 70 or more
+                                     └─ Python service: LinkedIn, Gupy, Indeed
 ```
 
-## Run it
+**n8n is the back-end.** Its workflow decides when to search, calls Claude and delivers the results. A small Python service reads the job sites and serves the table. The interface looks like a Notion database: sort by any column, filter, change the status in the row, and open a posting beside the table.
+
+## Run it with n8n
+
+This is the full version. Follow [With n8n and Notion](#with-n8n-and-notion).
+
+## Run it without n8n
+
+For a quick try, the Python service has its own search and scoring. The interface then says that n8n is not connected.
 
 You need [uv](https://docs.astral.sh/uv/) and Python 3.12.
 
@@ -74,10 +81,10 @@ These are public pages, not official APIs. They can change, and each site has it
 
 ## With n8n and Notion
 
-The workflow in `n8n/` runs twice a day, or through a webhook, and saves the good matches to Notion. It uses the same search service, and the interface works beside it.
+The workflow in `n8n/` runs twice a day, or when you press **Run workflow**. It sends every scored posting to the table and the good matches to Notion.
 
 ```bash
-cp .env.example .env      # fill BRIDGE_API_KEY and N8N_ENCRYPTION_KEY
+cp .env.example .env      # fill BRIDGE_API_KEY, N8N_ENCRYPTION_KEY and N8N_WEBHOOK_SECRET
 docker compose up -d --build
 ```
 
@@ -86,16 +93,19 @@ docker compose up -d --build
 
    | Used by | Header | Value |
    | --- | --- | --- |
-   | Webhook | a name you choose | a long random secret |
+   | Webhook | `X-Webhook-Secret` | your `N8N_WEBHOOK_SECRET` |
    | reach-bridge | `X-API-Key` | your `BRIDGE_API_KEY` |
    | Notion | `Authorization` | `Bearer <integration secret>` |
    | Claude | `x-api-key` | your Anthropic key |
 
 3. Import `n8n/workflow-vagas-estagio.json` and assign the credentials to the nodes.
 4. In the **Configuração** node, set the database id and describe your profile.
-5. Activate the workflow. It only remembers rejected postings while it is active.
+5. Activate the workflow. It only remembers rejected postings while it is active, and the button only works then.
+6. Open <http://localhost:8765> and enter your `BRIDGE_API_KEY`.
 
-The workflow keeps its own scores in Notion, and the interface keeps its own in SQLite. Use one of them for scoring, or you pay for both.
+If you imported an older version of the workflow, import it again: the node **Salvar no painel** is what fills the table.
+
+With `N8N_WEBHOOK_URL` set, the interface never scores by itself, so no posting is paid for twice. The command line still can: use it only for `list`, `mark` and `export`. The status in the table and the one in Notion are separate.
 
 The workflow and the Notion fields are in Portuguese because the search is for the Brazilian market.
 
@@ -106,6 +116,7 @@ The workflow and the Notion fields are in Portuguese because the search is for t
 | `GET /` | Web interface |
 | `GET /health` | Status per source, without searching |
 | `GET /sources` | Registered sources |
+| `POST /api/jobs` | Receives the scored postings from n8n |
 | `POST /search` | Search, deduplicate and return normalized postings |
 
 `POST /search` accepts `keywords`, `sources`, `location`, `since_days` (1 to 30), `remote_only`, `limit_per_source` and `fetch_details`. All are optional.
@@ -127,6 +138,7 @@ radar/
   adapters/      one file per source
   collect.py     parallel search and deduplication
   scoring.py     prompt, structured output, error handling
+  n8n.py         starts the n8n workflow
   pipeline.py    one run: search, store, score
   store.py       SQLite
   cli.py         command line

@@ -13,8 +13,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import pipeline
+from . import n8n, pipeline
 from .http_utils import make_client
+from .models import Job
 from .store import STATUSES, Store, data_dir
 
 log = logging.getLogger("job-radar")
@@ -45,6 +46,26 @@ class RunRequest(BaseModel):
     score: bool = False
 
 
+class Delivered(BaseModel):
+    """One posting as the n8n workflow sends it, already scored."""
+
+    title: str = Field(min_length=1, max_length=500)
+    company: str = Field(default="", max_length=500)
+    url: str = Field(pattern=r"^https?://", max_length=2000)
+    source: str = Field(max_length=50)
+    location: str = Field(default="", max_length=500)
+    remote: bool = False
+    posted_at: str | None = Field(default=None, max_length=40)
+    found_at: str = Field(max_length=40)
+    description: str = Field(default="", max_length=100_000)
+    score: int | None = Field(default=None, ge=0, le=100)
+    reason: str = Field(default="", max_length=5000)
+
+
+class Delivery(BaseModel):
+    jobs: list[Delivered] = Field(max_length=1000)
+
+
 class StatusChange(BaseModel):
     status: Literal[STATUSES]
 
@@ -60,6 +81,28 @@ def jobs() -> list[dict]:
             {k: row[k] for k in row.keys() if k != "key"} | {"remote": bool(row["remote"])}
             for row in store.everything()
         ]
+
+
+@api.post("/jobs")
+def receive_jobs(delivery: Delivery) -> dict:
+    """The n8n workflow delivers its results here."""
+    with open_store() as store:
+        before, _ = store.counts()
+        store.deliver(
+            [
+                (Job(**item.model_dump(exclude={"score", "reason"})), item.score, item.reason, "n8n")
+                for item in delivery.jobs
+            ]
+        )
+        after, _ = store.counts()
+    return {"received": len(delivery.jobs), "new": after - before}
+
+
+@api.get("/backend")
+def backend() -> dict:
+    """What does the work behind the button, and when n8n last delivered."""
+    with open_store() as store:
+        return {"n8n": bool(n8n.webhook_url()), "last_delivery": store.last_delivery()}
 
 
 @api.patch("/jobs/{job_id}")
@@ -84,6 +127,13 @@ def save_profile(profile: Profile) -> dict:
 
 async def _search(req: RunRequest) -> None:
     try:
+        if n8n.webhook_url():
+            options = {"since_days": req.since_days, "remote_only": req.remote_only}
+            if req.keywords:
+                options["keywords"] = req.keywords
+            with open_store() as store:
+                _run["report"] = asdict(await n8n.run(store, options))
+            return
         async with make_client() as client:
             with open_store() as store:
                 report = await pipeline.run(
@@ -95,6 +145,8 @@ async def _search(req: RunRequest) -> None:
                     remote_only=req.remote_only,
                 )
         _run["report"] = asdict(report)
+    except n8n.WorkflowError as exc:
+        _run["error"] = str(exc)
     except Exception:
         log.exception("search failed")
         _run["error"] = "The search failed. The server log has the details."
@@ -110,7 +162,7 @@ async def start_run(req: RunRequest) -> dict:
     """Start a search in the background. Only one at a time, so nothing is paid for twice."""
     if run_state()["running"]:
         raise HTTPException(409, "a search is already running")
-    if req.score and not read_profile().strip():
+    if req.score and not n8n.webhook_url() and not read_profile().strip():
         raise HTTPException(400, "write your profile before asking for scores")
     _run.update(report=None, error="", task=asyncio.create_task(_search(req)))
     return run_state()

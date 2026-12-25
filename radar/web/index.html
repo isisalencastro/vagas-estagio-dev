@@ -9,40 +9,72 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header class="top">
-    <h1><img src="icon.svg" alt="" width="44" height="44">Job Radar</h1>
-    <p id="demo" hidden>Demo: postings and scores are invented, and nothing is saved.</p>
-    <div class="actions">
-      <button type="button" class="ghost" id="open-profile">My profile</button>
-      <button type="button" id="open-search">Search now</button>
-    </div>
-  </header>
+  <svg class="symbols" aria-hidden="true">
+    <symbol id="i-title" viewBox="0 0 16 16"><path d="M3 4.5V3h10v1.5M8 3v10M6 13h4"/></symbol>
+    <symbol id="i-score" viewBox="0 0 16 16"><path d="M3 13V9M8 13V3M13 13V6.5"/></symbol>
+    <symbol id="i-status" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="m5.7 8.2 1.6 1.6 3-3.4"/></symbol>
+    <symbol id="i-company" viewBox="0 0 16 16"><path d="M3 13.5v-11h6v11M9 6h4v7.5M1.5 13.5h13M5.3 5.5h1.4M5.3 8.5h1.4"/></symbol>
+    <symbol id="i-location" viewBox="0 0 16 16"><path d="M8 14s4.5-4 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 10 8 14 8 14Z"/><circle cx="8" cy="6.5" r="1.5"/></symbol>
+    <symbol id="i-remote" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="3"/><path d="m5.5 8.2 1.8 1.8 3.3-3.8"/></symbol>
+    <symbol id="i-source" viewBox="0 0 16 16"><path d="M6.7 9.3a2.5 2.5 0 0 0 3.6 0l2.2-2.2a2.550 2.550 0 0 0-3.6-3.6l-1 1M9.3 6.7a2.5 2.5 0 0 0-3.6 0L3.5 8.9a2.550 2.550 0 0 0 3.6 3.6l1-1"/></symbol>
+    <symbol id="i-date" viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="10" rx="2.5"/><path d="M2.5 7h11M5.5 2v2.5M10.5 2v2.5"/></symbol>
+    <symbol id="i-reason" viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6"/></symbol>
+    <symbol id="i-table" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.5"/><path d="M2 6.5h12M6.5 6.5V13"/></symbol>
+    <symbol id="i-flow" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="2"/><circle cx="12.5" cy="4" r="2"/><circle cx="12.5" cy="12" r="2"/><path d="M5.5 8c3 0 2-4 5-4M5.5 8c3 0 2 4 5 4"/></symbol>
+    <symbol id="i-person" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.8"/><path d="M2.8 13.5c.5-2.7 2.5-4 5.2-4s4.7 1.3 5.2 4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  </svg>
 
-  <p id="notice" role="status" hidden></p>
+  <aside class="side">
+    <h1><img src="icon.svg" alt="" width="28" height="28">Job Radar</h1>
+    <nav id="views" aria-label="Views"></nav>
+    <button type="button" class="item" id="open-profile"><svg><use href="#i-person"/></svg>My profile</button>
+  </aside>
 
-  <nav id="tabs" aria-label="Status"></nav>
-
-  <main>
-    <section class="left" aria-label="Postings">
-      <div class="filters">
-        <input type="search" id="text" placeholder="Filter by title or company" aria-label="Filter by title or company">
-        <label class="check"><input type="checkbox" id="remote"> Remote</label>
-        <label class="range">Score from <output id="min-out" for="min">0</output><input type="range" id="min" min="0" max="100" step="10" value="0"></label>
+  <div class="page">
+    <header class="top">
+      <div>
+        <h2 id="view-title" tabindex="-1">All postings</h2>
+        <p id="view-about"></p>
       </div>
-      <ol id="list"></ol>
-      <p id="empty" hidden></p>
-    </section>
-    <article id="detail" aria-live="polite" tabindex="-1"></article>
-  </main>
+      <button type="button" class="primary" id="open-search"><svg><use href="#i-play"/></svg><span id="run-label">Run workflow</span></button>
+    </header>
+
+    <button type="button" id="backend" aria-label="Back-end details"></button>
+    <p id="notice" role="status" hidden></p>
+
+    <main>
+      <section id="table-view" aria-label="Postings">
+        <div class="filters">
+          <input type="search" id="text" placeholder="Search title or company" aria-label="Search title or company">
+          <select id="min" aria-label="Minimum score"><option value="0">Any score</option><option value="50">Score 50+</option><option value="70">Score 70+</option><option value="90">Score 90+</option></select>
+          <select id="source" aria-label="Source"><option value="">Any source</option></select>
+          <label class="chip"><input type="checkbox" id="remote">Remote</label>
+        </div>
+        <div class="sheet" tabindex="0" role="region" aria-label="Table of postings">
+          <table>
+            <thead><tr id="head"></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p id="empty" hidden></p>
+        </div>
+        <p id="totals"></p>
+      </section>
+      <section id="flow-view" aria-label="n8n workflow" hidden></section>
+      <article id="detail" aria-label="Posting" tabindex="-1" hidden></article>
+    </main>
+  </div>
 
   <dialog id="search-dialog" aria-labelledby="search-title">
     <form method="dialog">
       <h2 id="search-title">New search</h2>
+      <p id="search-about"></p>
       <label>Search terms, one per line<textarea id="keywords" rows="3" placeholder="Empty uses the default internship terms"></textarea></label>
       <label>Published in the last <span class="inline"><input type="number" id="days" min="1" max="30" value="7" required> days</span></label>
       <label class="check"><input type="checkbox" id="only-remote"> Only remote</label>
-      <label class="check"><input type="checkbox" id="with-score"> Score the new ones with Claude (uses your API credits)</label>
-      <div class="buttons"><button value="cancel" class="ghost" formnovalidate>Cancel</button><button value="ok">Search</button></div>
+      <label class="check" id="score-option"><input type="checkbox" id="with-score"> Score the new ones with Claude (uses your API credits)</label>
+      <div class="buttons"><button value="cancel" class="ghost" formnovalidate>Cancel</button><button value="ok" class="primary">Search</button></div>
     </form>
   </dialog>
 
@@ -51,7 +83,7 @@
       <h2 id="profile-title">My profile</h2>
       <p>Claude reads this to score each posting. Say what you study, what you know, where you can work and what you do not want.</p>
       <label>Profile<textarea id="profile" rows="10" maxlength="8000"></textarea></label>
-      <div class="buttons"><button value="cancel" class="ghost" formnovalidate>Cancel</button><button value="ok">Save</button></div>
+      <div class="buttons"><button value="cancel" class="ghost" formnovalidate>Cancel</button><button value="ok" class="primary">Save</button></div>
     </form>
   </dialog>
 
@@ -60,7 +92,7 @@
       <h2 id="key-title">Access key</h2>
       <p>This server is protected. Use the value of BRIDGE_API_KEY.</p>
       <label>Key<input type="password" id="key" autocomplete="off" required></label>
-      <div class="buttons"><button value="ok">Enter</button></div>
+      <div class="buttons"><button value="ok" class="primary">Enter</button></div>
     </form>
   </dialog>
 </body>
